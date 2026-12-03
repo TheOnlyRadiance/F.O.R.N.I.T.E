@@ -29,3 +29,6 @@ Voces del guardia ("¡Alto ahí! ¡Te tengo, ladrón!", "¿Quién anda ahí?", e
   Generadas para este proyecto con la voz de Windows "Microsoft Raúl" (es-MX).
 
 Todos los sonidos son CC0: libres para uso comercial, dar crédito es opcional.
+
+Musica/menu_sigilo.wav
+  Composición original hecha para este proyecto (sintetizada por código). Sin música ni muestras de terceros.
