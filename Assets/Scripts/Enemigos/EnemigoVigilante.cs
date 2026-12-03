@@ -55,6 +55,11 @@ public class EnemigoVigilante : MonoBehaviour
     public Vector3 ZonaCentro => zonaCentro;
     public bool EsPerro => tipo == Tipo.Perro;
 
+    /// <summary>Cambia la ronda de un guardia (llamar antes de su Start).</summary>
+    public void AsignarRuta(List<Vector3> puntos) => ruta = new List<Vector3>(puntos);
+    /// <summary>Cambia la zona donde deambula un perro (llamar antes de su Start).</summary>
+    public void AsignarZona(Vector3 centro, Vector3 tamano) { zonaCentro = centro; zonaTamano = tamano; }
+
     private static readonly List<EnemigoVigilante> todos = new();
     private static readonly int ParamVelocidad = Animator.StringToHash("Velocidad");
 
@@ -324,6 +329,9 @@ public class EnemigoVigilante : MonoBehaviour
     private void ActualizarLinterna()
     {
         if (linterna == null) return;
+        // con muchos guardias, solo las linternas cercanas al jugador proyectan sombras (rendimiento)
+        bool cerca = (transform.position - jugador.transform.position).sqrMagnitude < 35f * 35f;
+        linterna.shadows = cerca ? LightShadows.Soft : LightShadows.None;
         Color alerta = Color.Lerp(new Color(1f, 0.85f, 0.3f), new Color(1f, 0.15f, 0.1f), Mathf.InverseLerp(0.4f, 1f, Deteccion));
         linterna.color = Deteccion > 0.05f ? Color.Lerp(colorLinterna, alerta, Mathf.Clamp01(Deteccion * 2f)) : colorLinterna;
     }

@@ -649,7 +649,7 @@ MonoBehaviour:
   enfriamientoGancho: 4
   impulsoAlLlegar: 6.5
   duracionSobrecarga: 6
-  enfriamientoSobrecarga: 20
+  enfriamientoSobrecarga: 15
   multiplicadorVelocidadSobrecarga: 1.75
   multiplicadorSaltoSobrecarga: 1.15
   colorSobrecarga: {r: 0.35, g: 0.85, b: 1, a: 1}

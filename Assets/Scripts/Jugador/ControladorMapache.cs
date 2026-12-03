@@ -48,7 +48,7 @@ public class ControladorMapache : MonoBehaviour
 
     [Header("Sobrecarga (R)")]
     [SerializeField] private float duracionSobrecarga = 6f;
-    [SerializeField] private float enfriamientoSobrecarga = 20f;
+    [SerializeField] private float enfriamientoSobrecarga = 15f;
     [SerializeField] private float multiplicadorVelocidadSobrecarga = 1.75f;
     [SerializeField] private float multiplicadorSaltoSobrecarga = 1.15f;
     [SerializeField] private Color colorSobrecarga = new Color(0.35f, 0.85f, 1f);

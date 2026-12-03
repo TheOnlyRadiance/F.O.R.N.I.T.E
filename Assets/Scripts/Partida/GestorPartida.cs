@@ -29,6 +29,12 @@ public class GestorPartida : MonoBehaviour
     [Tooltip("Distancia mínima del spawn a guardias, sus rutas y la zona del perro (m).")]
     [SerializeField] private float distanciaSpawnEnemigos = 16f;
 
+    [Header("Enemigos extra en el vecindario (además de los de la escena)")]
+    [SerializeField] private int guardiasExtra = 13;
+    [SerializeField] private int perrosExtra = 1;
+    [Tooltip("Distancia mínima entre el inicio del mapache y las rondas de los enemigos extra (m).")]
+    [SerializeField] private float distanciaExtraAlSpawn = 18f;
+
     [Header("Límites del mapa")]
     [Tooltip("Si el mapache cae esta cantidad de metros por debajo del suelo, se le regresa a un lugar seguro.")]
     [SerializeField] private float caidaMaxima = 6f;
@@ -104,6 +110,7 @@ public class GestorPartida : MonoBehaviour
         {
             ColocarSpawn();
             ElegirZonaEscape();
+            AgregarEnemigosExtra();
         }
         finally { if (cc != null) cc.enabled = ccActivo; }
 
@@ -371,6 +378,151 @@ public class GestorPartida : MonoBehaviour
         pos = elegido.Value;
         Vector3 mirar = (hayCasa ? casa.center : areaInterior.center) - pos; mirar.y = 0f;
         rot = mirar.sqrMagnitude > 0.01f ? Quaternion.LookRotation(mirar.normalized, Vector3.up) : jugador.transform.rotation;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ enemigos extra
+
+    /// <summary>
+    /// Copia al guardia y al perro de la escena para vigilar las partes del vecindario que quedan solas.
+    /// Cada uno se coloca lo más lejos posible de los demás, nunca cerca de donde empieza el mapache.
+    /// </summary>
+    private void AgregarEnemigosExtra()
+    {
+        EnemigoVigilante guardia = null, perro = null;
+        foreach (var e in FindObjectsByType<EnemigoVigilante>())
+        {
+            if (e.EsPerro) perro = e; else guardia = e;
+        }
+        if (!hayNavMesh || (guardia == null && perro == null))
+        {
+            Debug.LogWarning("[Partida] Sin NavMesh o sin enemigos en la escena: no se agregan enemigos extra.");
+            return;
+        }
+
+        // puntos de la calle y los jardines por donde se puede caminar
+        var puntos = new List<Vector3>();
+        for (float x = areaInterior.min.x + 1f; x <= areaInterior.max.x - 1f; x += 3f)
+            for (float z = areaInterior.min.z + 1f; z <= areaInterior.max.z - 1f; z += 3f)
+                if (SueloLibre(x, z, 0.5f, out var p) && DistanciaACasa(p) > 6f && Plano(p, posSpawn) > distanciaExtraAlSpawn)
+                    puntos.Add(p);
+
+        // primero los perros (al azar) y luego los guardias, que llenan los huecos que queden
+        int guardias = 0, perros = 0;
+        if (perro != null)
+        {
+            var zonas = new List<Vector3>();
+            if (ZonaPerroAlAzar(puntos, zonas, out var z0)) { MoverPerro(perro, z0); zonas.Add(z0); }
+            else zonas.Add(perro.ZonaCentro);
+            for (int i = 0; i < perrosExtra; i++)
+            {
+                if (!ZonaPerroAlAzar(puntos, zonas, out var z)) break;
+                var nuevo = Instantiate(perro, z, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), perro.transform.parent);
+                nuevo.name = $"Perro Calle {i + 1}";
+                nuevo.AsignarZona(z, new Vector3(LadoZonaPerro, 4f, LadoZonaPerro));
+                zonas.Add(z);
+                perros++;
+            }
+        }
+        if (guardia != null)
+            for (int i = 0; i < guardiasExtra; i++)
+                if (AgregarGuardia(guardia, puntos, i + 1)) guardias++;
+
+        Debug.Log($"[Partida] Enemigos extra: {guardias}/{guardiasExtra} guardias y {perros}/{perrosExtra} perros.");
+    }
+
+    private static float Plano(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+
+    /// <summary>Puntos ordenados del menos al más vigilado; ninguno se centra sobre la zona de escape.</summary>
+    private List<Vector3> CentrosMenosVigilados(List<Vector3> puntos)
+    {
+        var lista = new List<(Vector3 p, float d)>();
+        foreach (var p in puntos)
+            if (Plano(p, posEscape) > 10f) lista.Add((p, DistanciaAEnemigos(p)));
+        lista.Sort((a, b) => b.d.CompareTo(a.d));
+        return lista.ConvertAll(c => c.p);
+    }
+
+    private bool AgregarGuardia(EnemigoVigilante original, List<Vector3> puntos, int numero)
+    {
+        var centros = CentrosMenosVigilados(puntos);
+        for (int i = 0; i < centros.Count && i < 400; i++)
+        {
+            // un punto de ronda por cada cuadrante alrededor del centro, en orden para que dé la vuelta
+            Vector3 centro = centros[i];
+            var ruta = new List<Vector3>();
+            for (int cuadrante = 0; cuadrante < 4; cuadrante++)
+            {
+                Vector3? mejor = null; float mejorDif = float.MaxValue;
+                foreach (var p in puntos)
+                {
+                    float d = Plano(p, centro);
+                    if (d < 5f || d > 16f) continue;
+                    float ang = Mathf.Repeat(Mathf.Atan2(p.z - centro.z, p.x - centro.x) * Mathf.Rad2Deg, 360f);
+                    if ((int)(ang / 90f) % 4 != cuadrante) continue;
+                    float dif = Mathf.Abs(d - 11f);
+                    if (dif < mejorDif) { mejorDif = dif; mejor = p; }
+                }
+                if (mejor.HasValue) ruta.Add(mejor.Value);
+            }
+            if (ruta.Count < 2 || !RondaValida(ruta)) continue;
+
+            var nuevo = Instantiate(original, ruta[0], Quaternion.LookRotation(Horizontal(ruta[1] - ruta[0])), original.transform.parent);
+            nuevo.name = $"Guardia Calle {numero}";
+            nuevo.AsignarRuta(ruta);
+            return true;
+        }
+        return false;
+    }
+
+    private const float LadoZonaPerro = 14f;
+
+    /// <summary>Lugar al azar (distinto en cada partida) para un perro: lejos del inicio, de la zona de escape y de los otros perros.</summary>
+    private bool ZonaPerroAlAzar(List<Vector3> puntos, List<Vector3> otras, out Vector3 zona)
+    {
+        zona = default;
+        for (int intento = 0; intento < 400 && puntos.Count > 0; intento++)
+        {
+            Vector3 p = puntos[Random.Range(0, puntos.Count)];
+            if (Plano(p, posSpawn) < distanciaExtraAlSpawn + LadoZonaPerro * 0.5f || Plano(p, posEscape) < 10f) continue;
+            bool junto = false;
+            foreach (var o in otras) if (Plano(p, o) < 25f) { junto = true; break; }
+            if (junto || !HayCamino(posSpawn, p)) continue;   // sin camino = encerrado en un patio
+            zona = p;
+            return true;
+        }
+        return false;
+    }
+
+    private static void MoverPerro(EnemigoVigilante perro, Vector3 zona)
+    {
+        var agente = perro.GetComponent<NavMeshAgent>();
+        if (agente == null || !agente.Warp(zona)) perro.transform.position = zona;
+        perro.AsignarZona(zona, new Vector3(LadoZonaPerro, 4f, LadoZonaPerro));
+    }
+
+    private static Vector3 Horizontal(Vector3 v) { v.y = 0f; return v.sqrMagnitude > 0.001f ? v.normalized : Vector3.forward; }
+
+    /// <summary>Se puede caminar toda la ronda, sin grandes rodeos y sin pasar junto al inicio del mapache.</summary>
+    private bool RondaValida(List<Vector3> ruta)
+    {
+        if (!HayCamino(posSpawn, ruta[0])) return false;
+        var camino = new NavMeshPath();
+        for (int i = 0; i < ruta.Count; i++)
+        {
+            Vector3 a = ruta[i], b = ruta[(i + 1) % ruta.Count];
+            if (!NavMesh.SamplePosition(a, out var ha, 2f, NavMesh.AllAreas) || !NavMesh.SamplePosition(b, out var hb, 2f, NavMesh.AllAreas)) return false;
+            if (!NavMesh.CalculatePath(ha.position, hb.position, NavMesh.AllAreas, camino) || camino.status != NavMeshPathStatus.PathComplete) return false;
+            var esquinas = camino.corners;
+            float largo = 0f;
+            for (int k = 1; k < esquinas.Length; k++)
+            {
+                largo += Vector3.Distance(esquinas[k - 1], esquinas[k]);
+                float d = DistanciaSegmento(new Vector2(posSpawn.x, posSpawn.z), new Vector2(esquinas[k - 1].x, esquinas[k - 1].z), new Vector2(esquinas[k].x, esquinas[k].z));
+                if (d < distanciaExtraAlSpawn * 0.8f) return false;
+            }
+            if (largo > 60f) return false;
+        }
         return true;
     }
 
